@@ -1,5 +1,5 @@
 use rapier2d::prelude::*;
-use crate::domain::{GameState, PhysicsEngine, Vector2};
+use crate::domain::{GameState, PhysicsEngine, Vector2, CollisionEvent, Bumper};
 
 pub struct RapierPhysicsAdapter {
     rigid_body_set: RigidBodySet,
@@ -13,7 +13,6 @@ pub struct RapierPhysicsAdapter {
     multibody_joint_set: MultibodyJointSet,
     ccd_solver: CCDSolver,
 
-    // Handles to synchronize
     ball_handle: RigidBodyHandle,
     left_flipper_handle: RigidBodyHandle,
     right_flipper_handle: RigidBodyHandle,
@@ -33,14 +32,12 @@ impl RapierPhysicsAdapter {
         collider_set.insert_with_parent(collider, ball_handle, &mut rigid_body_set);
 
         // 2. Floor (Sensor for Game Over)
-        // We actually want walls, but for tracer bullet, let's just make sure it falls.
-        // Let's add walls so it doesn't fly away infinitely sideways.
         let wall_collider = ColliderBuilder::cuboid(10.0, 1.0)
             .translation(vector![0.0, -10.0])
             .build();
         collider_set.insert(wall_collider);
 
-        // 3. Flippers (Kinematic bodies for now, controlled by rotation)
+        // 3. Flippers
         let left_flipper_body = RigidBodyBuilder::kinematic_position_based()
             .translation(vector![-2.0, -5.0])
             .build();
@@ -74,20 +71,19 @@ impl RapierPhysicsAdapter {
 }
 
 impl PhysicsEngine for RapierPhysicsAdapter {
-    fn step(&mut self, state: &mut GameState, _dt: f32) {
-        // 1. Sync State -> Physics (Inputs)
-        // Apply flipper rotation
+    fn step(&mut self, state: &mut GameState, _dt: f32) -> Vec<CollisionEvent> {
+        let mut events = vec![];
+
+        // 1. Sync Inputs
         let left_body = self.rigid_body_set.get_mut(self.left_flipper_handle).unwrap();
         let target_angle_left = if state.left_flipper.is_active { 0.5 } else { -0.5 };
         left_body.set_next_kinematic_rotation(Rotation::new(target_angle_left));
-        // Note: Kinematic bodies need to be moved via velocity or next_position for correct collision response usually,
-        // but set_next_kinematic_rotation works for position-based kinematics.
 
         let right_body = self.rigid_body_set.get_mut(self.right_flipper_handle).unwrap();
         let target_angle_right = if state.right_flipper.is_active { -0.5 } else { 0.5 };
         right_body.set_next_kinematic_rotation(Rotation::new(target_angle_right));
 
-        // 2. Step Simulation
+        // 2. Step
         let gravity = vector![0.0, -9.81];
         self.physics_pipeline.step(
             &gravity,
@@ -105,24 +101,36 @@ impl PhysicsEngine for RapierPhysicsAdapter {
             &(),
         );
 
-        // 3. Sync Physics -> State (Outputs)
+        // 3. Outputs
         let ball_body = self.rigid_body_set.get(self.ball_handle).unwrap();
         let pos = ball_body.translation();
         state.ball.position = Vector2::new(pos.x, pos.y);
+        state.ball.velocity = Vector2::new(ball_body.linvel().x, ball_body.linvel().y);
 
-        let vel = ball_body.linvel();
-        state.ball.velocity = Vector2::new(vel.x, vel.y);
+        state.left_flipper.angle = self.rigid_body_set.get(self.left_flipper_handle).unwrap().rotation().angle();
+        state.right_flipper.angle = self.rigid_body_set.get(self.right_flipper_handle).unwrap().rotation().angle();
 
-        // Flipper angles for visualization
-        let left_rot = self.rigid_body_set.get(self.left_flipper_handle).unwrap().rotation().angle();
-        state.left_flipper.angle = left_rot;
-
-        let right_rot = self.rigid_body_set.get(self.right_flipper_handle).unwrap().rotation().angle();
-        state.right_flipper.angle = right_rot;
-
-        // Check bounds
         if state.ball.position.y < -15.0 {
-            state.is_game_over = true;
+            // Ball lost logic should be event driven now
+            events.push(CollisionEvent::BallLost);
+
+            // Reset ball physics for next life (simple reset)
+            let ball_body = self.rigid_body_set.get_mut(self.ball_handle).unwrap();
+            ball_body.set_translation(vector![0.0, 5.0], true);
+            ball_body.set_linvel(vector![0.0, 0.0], true);
         }
+
+        // 4. Collision Detection (Mocked)
+        for bumper in &state.bumpers {
+             let dx = state.ball.position.x - bumper.position.x;
+             let dy = state.ball.position.y - bumper.position.y;
+             let dist = (dx*dx + dy*dy).sqrt();
+
+             if dist < (0.5 + bumper.radius) {
+                 events.push(CollisionEvent::BallHitBumper(bumper.id));
+             }
+        }
+
+        events
     }
 }

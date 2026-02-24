@@ -22,11 +22,20 @@ The game is modeled using strict DDD patterns.
 *   **Vector2:** An immutable 2D vector (x, y). Used for all positions and velocities.
 *   **Score:** An immutable integer wrapper that prevents negative scores and handles multipliers.
 *   **GameState:** A snapshot of the entire simulation at a specific tick. It is immutable (returned by `update`).
+    *   `score`: Current score.
+    *   `lives`: Remaining balls (Lives).
+    *   `status`: Current status (`Playing`, `Paused`, `GameOver`).
 
 #### **Ports (Interfaces)**
 
 *   **PhysicsEngine:** The interface for the physics simulation service.
-    *   `step(&mut State, dt)`: Advances the simulation by `dt` seconds.
+    *   `step(&mut State, dt) -> Vec<CollisionEvent>`: Advances the simulation by `dt` seconds and returns events.
+
+#### **Domain Events**
+
+*   **CollisionEvent:** Represents significant physical interactions.
+    *   `BallHitBumper(id)`
+    *   `BallLost`
 
 ### 2. Tactical Patterns
 

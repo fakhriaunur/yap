@@ -33,12 +33,31 @@ pub struct Flipper {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Bumper {
+    pub id: u32,
+    pub position: Vector2,
+    pub score_value: u32,
+    pub radius: f32,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub enum GameStatus {
+    Playing,
+    Paused,
+    GameOver,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct GameState {
     pub ball: Ball,
     pub left_flipper: Flipper,
     pub right_flipper: Flipper,
+    pub bumpers: Vec<Bumper>,
     pub score: u32,
-    pub is_game_over: bool,
+    pub lives: u32,
+    pub status: GameStatus,
+    // Deprecate is_game_over in favor of status, but keep for now if needed or remove
+    // Let's remove is_game_over since we have GameStatus::GameOver
 }
 
 impl GameState {
@@ -59,8 +78,10 @@ impl GameState {
                 angle: 0.0,
                 is_active: false,
             },
+            bumpers: vec![],
             score: 0,
-            is_game_over: false,
+            lives: 3,
+            status: GameStatus::Playing,
         }
     }
 }
@@ -70,8 +91,17 @@ pub enum GameCommand {
     FlipperLeft(bool),  // true = pressed, false = released
     FlipperRight(bool),
     LaunchBall,
+    Pause,
+    Resume,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum CollisionEvent {
+    BallHitBumper(u32), // Bumper ID
+    BallLost,
 }
 
 pub trait PhysicsEngine {
-    fn step(&mut self, state: &mut GameState, dt: f32);
+    // Step function now returns a list of events that happened during the step
+    fn step(&mut self, state: &mut GameState, dt: f32) -> Vec<CollisionEvent>;
 }
